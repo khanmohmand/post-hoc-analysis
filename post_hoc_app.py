@@ -6,7 +6,7 @@ Local chalane ka tareeqa:
     python -m streamlit run post_hoc_app.py      (ya editor ka Run button)
 
 Excel file ki shakal (sheets ki tarteeb koi bhi ho sakti hai):
-    Responses sheet : row 1 = Q1, Q2, Q3 ...; har row ek student, A/B/C/D/E
+    Responses sheet : row 1 = Roll No. (optional, pehla column), Q1, Q2, Q3 ...; har row ek student, A/B/C/D/E
     Keys sheet      : ya to QNO / KEY columns, ya row 1 = Q1, Q2 ... aur row 2 = sahi jawab
 """
 from io import BytesIO
@@ -40,7 +40,7 @@ def _is_q(x):
 def load_excel(file):
     """Sheets ki tarteeb se farq nahi parta: app khud pehchanti hai ke kaun si sheet kya hai."""
     xls = pd.ExcelFile(file)
-    resp, key = None, {}
+    resp, key, rolls = None, {}, None
 
     for name in xls.sheet_names:
         df = pd.read_excel(xls, sheet_name=name, header=None, dtype=str).fillna("")
@@ -70,6 +70,7 @@ def load_excel(file):
         if not q_pos:
             continue
         labels = [header[j].upper() for j in q_pos]
+        roll_pos = next((j for j, h in enumerate(header) if "ROLL" in h.upper()), None)  # Roll No. column (optional)
 
         if "KEY" in name.upper() or len(df) == 2:
             for j, lab in zip(q_pos, labels):
@@ -78,7 +79,10 @@ def load_excel(file):
             data = df.iloc[1:, q_pos].copy()
             data.columns = labels
             data = data.apply(lambda c: c.str.upper())
-            resp = data[(data != "").any(axis=1)].reset_index(drop=True)  # absent students nikaalo
+            keep = (data != "").any(axis=1)                                  # absent students nikaalo
+            resp = data[keep].reset_index(drop=True)
+            if roll_pos is not None:
+                rolls = df.iloc[1:, roll_pos][keep.values].reset_index(drop=True)
 
     if resp is None:
         raise ValueError("Responses wali sheet nahi mili (pehli row mein Q1, Q2, Q3 ... hona chahiye).")
@@ -88,16 +92,19 @@ def load_excel(file):
     missing = [q for q in resp.columns if q not in key]
     if missing:
         raise ValueError(f"In questions ki key nahi mili: {missing}")
-    return resp, pd.Series(key)[resp.columns]
+    return resp, pd.Series(key)[resp.columns], rolls
 
 
 # ----------------------------------------------------------- calculations
-def calculations(resp, key):
-    """0/1 matrix, Total, Total Sum of Answers, Group, Diff. Index, Disc. Index"""
+def calculations(resp, key, rolls=None):
+    """0/1 matrix, Total, Total Sum of Answers, Group, Diff. Index, Disc. Index
+    rolls (optional): Roll No. har student ke saath Total ke hisaab se sort hota hai (bade se chhota)."""
     qcols = list(resp.columns)
 
     marks = resp.eq(key).astype(int)                  # sahi = 1, ghalat/khali = 0
     marks["Total"] = marks[qcols].sum(axis=1)         # row-wise total
+    if rolls is not None:
+        marks.insert(0, "Roll No.", rolls.values)     # sort se pehle jorna, taake roll no. apni row ke saath rahe
     marks = marks.sort_values("Total", ascending=False, kind="stable").reset_index(drop=True)
     marks.index = marks.index + 1                     # student no. 1 se shuru
 
@@ -469,12 +476,13 @@ def main():
         st.stop()
 
     try:
-        resp, key = load_excel(file)
+        resp, key, rolls = load_excel(file)
     except Exception as e:
         st.error(f"File parh nahi saka: {e}")
         st.stop()
 
-    st.success(f"{len(resp)} students aur {len(key)} questions mile.")
+    st.success(f"{len(resp)} students aur {len(key)} questions mile."
+               + (" Roll No. bhi mile." if rolls is not None else " (Roll No. column nahi mila.)"))
 
     # --- Excel files ki heading: 2 default lines + user ki 3 lines tak
     st.subheader("Excel files ki heading")
@@ -528,7 +536,7 @@ def main():
     view = st.session_state.get("view")
 
     if view == "calc":
-        marks, summary, n, group = calculations(resp, key)
+        marks, summary, n, group = calculations(resp, key, rolls)
         st.write(f"**Total Students:** {n}   |   **Group:** {group}")
         st.subheader("Calculations")
         st.dataframe(marks, use_container_width=True)
