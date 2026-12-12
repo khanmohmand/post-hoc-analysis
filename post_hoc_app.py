@@ -6,7 +6,7 @@ Local chalane ka tareeqa:
     python -m streamlit run post_hoc_app.py      (ya editor ka Run button)
 
 Excel file ki shakal (sheets ki tarteeb koi bhi ho sakti hai):
-    Responses sheet : row 1 = Roll No. (optional, pehla column), Q1, Q2, Q3 ...; har row ek student, A/B/C/D/E
+    Responses sheet : row 1 = Roll No. (optional, pehla column, heading kuch bhi ho), Q1, Q2, Q3 ...; har row ek student, A/B/C/D/E
     Keys sheet      : ya to QNO / KEY columns, ya row 1 = Q1, Q2 ... aur row 2 = sahi jawab
 """
 from io import BytesIO
@@ -70,7 +70,9 @@ def load_excel(file):
         if not q_pos:
             continue
         labels = [header[j].upper() for j in q_pos]
-        roll_pos = next((j for j, h in enumerate(header) if "ROLL" in h.upper()), None)  # Roll No. column (optional)
+        roll_pos = next((j for j, h in enumerate(header) if "ROLL" in h.upper()), None)  # heading mein ROLL ho to wohi column
+        if roll_pos is None and q_pos[0] > 0:
+            roll_pos = 0                                  # warna Q1 se pehle ka pehla column Roll No. maana jaye (heading kuch bhi ho)
 
         if "KEY" in name.upper() or len(df) == 2:
             for j, lab in zip(q_pos, labels):
