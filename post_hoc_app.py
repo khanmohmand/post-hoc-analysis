@@ -94,7 +94,17 @@ def load_excel(file):
     missing = [q for q in resp.columns if q not in key]
     if missing:
         raise ValueError(f"In questions ki key nahi mili: {missing}")
-    return resp, pd.Series(key)[resp.columns], rolls
+    key = pd.Series(key)[resp.columns]
+
+    # Sirf wahi options valid hain jo keys mein hain (A se lekar keys ka sab se bara option tak).
+    # Is ke ilawa koi bhi cheez (jaise 's', '?', '1') typing ki ghalti hai: usay khali (unanswered) maan lo,
+    # warna NFD mein faltu options (F, G ... S) ban jate hain.
+    valid = {chr(o) for o in range(ord("A"), ord(max(key)) + 1)}
+    bad = resp.apply(lambda c: ~c.isin(valid | {""}))
+    invalid = [(int(r) + 1, resp.columns[c], resp.iat[r, c]) for r, c in zip(*np.where(bad.values))]
+    resp = resp.mask(bad, "")
+    resp.attrs["invalid"] = invalid          # (student row no., question, galat value)
+    return resp, key, rolls
 
 
 # ----------------------------------------------------------- calculations
@@ -485,6 +495,13 @@ def main():
 
     st.success(f"{len(resp)} students aur {len(key)} questions mile."
                + (" Roll No. bhi mile." if rolls is not None else " (Roll No. column nahi mila.)"))
+    bad_cells = resp.attrs.get("invalid", [])
+    if bad_cells:
+        st.warning(
+            f"{len(bad_cells)} jawab A-{max(key)} ke ilawa the (typing ki ghalti); unhein khali (unanswered) maana gaya hai: "
+            + ", ".join(f"Student row {r}, {q} = '{v}'" for r, q, v in bad_cells[:10])
+            + (" ..." if len(bad_cells) > 10 else "")
+        )
 
     # --- Excel files ki heading: 2 default lines + user ki 3 lines tak
     st.subheader("Excel files ki heading")
